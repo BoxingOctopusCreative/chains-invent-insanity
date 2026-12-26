@@ -1,9 +1,9 @@
-FROM node:20-alpine AS deps
+FROM node:24.24.0-alpine AS deps
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci
 
-FROM node:20-alpine AS builder
+FROM node:24.24.0-alpine AS builder
 WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
@@ -13,7 +13,7 @@ ARG APP_ENV=dev
 ENV APP_ENV=$APP_ENV
 RUN npm run build
 
-FROM node:20-alpine AS runner
+FROM node:24.24.0-alpine AS runner
 # Alpine's fixes land in its package repo before the base image is rebuilt.
 RUN apk upgrade --no-cache
 # Nothing here runs npm, and the packages bundled inside it keep needing security fixes.
