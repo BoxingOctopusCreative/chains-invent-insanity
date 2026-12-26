@@ -1,0 +1,99 @@
+name: Test
+
+# Pull requests run these jobs. The release workflow calls this before it publishes.
+
+on:
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+# A new push to a pull request cancels its run still in progress.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Unit tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.14"
+          cache: pip
+          cache-dependency-path: api/requirements.txt
+
+      - name: Test the API
+        working-directory: api
+        run: |
+          python -m pip install -r requirements.txt pytest
+          python -m pytest tests/ -q
+
+  ui:
+    name: UI checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+
+      - name: Lint and type-check the UI
+        working-directory: ui
+        run: |
+          npm ci
+          npm run lint
+          npm run typecheck
+
+  chart:
+    name: Helm chart
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: azure/setup-helm@v4
+
+      - name: Lint and render
+        run: |
+          helm lint --strict deploy/helm/chains-invent-insanity
+          helm template ci2 deploy/helm/chains-invent-insanity >/dev/null
+
+  image:
+    name: Image build
+    # The release job builds and pushes the images. This checks the Dockerfiles on a pull request.
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: docker/setup-buildx-action@v4
+
+      - name: Build the API image
+        uses: docker/build-push-action@v7
+        with:
+          context: ./api
+          push: false
+          platforms: linux/amd64
+          tags: ci2-api:pr
+          provenance: false
+          sbom: false
+          cache-from: type=gha,scope=api
+
+      - name: Build the UI image
+        uses: docker/build-push-action@v7
+        with:
+          context: ./ui
+          push: false
+          platforms: linux/amd64
+          build-args: APP_ENV=prod
+          tags: ci2-ui:pr
+          provenance: false
+          sbom: false
+          cache-from: type=gha,scope=ui
