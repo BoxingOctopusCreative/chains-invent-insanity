@@ -1,0 +1,136 @@
+name: Security
+
+# Trivy checks dependencies, Dockerfiles, committed secrets and the built images.
+# Semgrep checks the code. High and critical findings fail the run, and each job
+# writes its results to the run summary.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+  # New vulnerabilities turn up in code that hasn't changed.
+  schedule:
+    - cron: "0 9 * * 1"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+# Trivy's release tags were hijacked in March 2026 to steal CI secrets
+# (GHSA-69fq-xp46-6x23). Everything here is pinned by digest or commit, Trivy runs
+# from its image rather than its action, and its jobs are given no secrets.
+env:
+  TRIVY_IMAGE: aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+
+jobs:
+  trivy-repo:
+    name: Trivy (repo)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Scan dependencies, Dockerfiles and secrets
+        run: |
+          set -euo pipefail
+          status=0
+          docker run --rm -v "$PWD:/src:ro" -w /src "$TRIVY_IMAGE" fs \
+            --scanners vuln,secret,misconfig --severity HIGH,CRITICAL --ignore-unfixed \
+            --ignorefile .trivyignore.yaml --no-progress --table-mode detailed --exit-code 1 . > "$RUNNER_TEMP/trivy.txt" || status=$?
+          [ "$status" != 0 ] || echo 'No high or critical findings.' >> "$RUNNER_TEMP/trivy.txt"
+          cat "$RUNNER_TEMP/trivy.txt"
+          { echo '### Trivy: repo'; echo '```'; cat "$RUNNER_TEMP/trivy.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"
+
+  trivy-image:
+    name: Trivy (${{ matrix.app }} image)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [api, ui]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      # Reads the layer cache that containers.yml writes.
+      - name: Build the image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: ./${{ matrix.app }}
+          platforms: linux/amd64
+          build-args: APP_ENV=prod
+          tags: ci2-${{ matrix.app }}:scan
+          outputs: type=docker,dest=${{ runner.temp }}/image.tar
+          provenance: false
+          sbom: false
+          # As in the release, so the scan sees the packages a release would ship today.
+          no-cache-filters: runner
+          cache-from: type=gha,scope=${{ matrix.app }}
+
+      # Scanning a tarball keeps the Docker socket out of Trivy's reach.
+      - name: Scan the image
+        env:
+          APP: ${{ matrix.app }}
+        run: |
+          set -euo pipefail
+          status=0
+          docker run --rm -v "$RUNNER_TEMP/image.tar:/image.tar:ro" "$TRIVY_IMAGE" image \
+            --input /image.tar --scanners vuln,secret --severity HIGH,CRITICAL --ignore-unfixed \
+            --no-progress --table-mode detailed --exit-code 1 > "$RUNNER_TEMP/trivy.txt" || status=$?
+          [ "$status" != 0 ] || echo 'No high or critical findings.' >> "$RUNNER_TEMP/trivy.txt"
+          cat "$RUNNER_TEMP/trivy.txt"
+          { echo "### Trivy: $APP image"; echo '```'; cat "$RUNNER_TEMP/trivy.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"
+
+  semgrep:
+    name: Semgrep
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    container:
+      image: semgrep/semgrep:1.190.0@sha256:7addb2e70ff1a67e571b3b5ace219c6148b3cb0ba533008a6e1cf5d6ef164402
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      # With SEMGREP_APP_TOKEN, findings also go to the Semgrep dashboard, dependencies are
+      # checked too, and the policies set there decide what fails. Fork and Dependabot pull
+      # requests can't read the token, so they get the plain scan.
+      - name: Scan the code
+        shell: bash
+        env:
+          SEMGREP_APP_TOKEN: ${{ secrets.SEMGREP_APP_TOKEN }}
+        run: |
+          set -euo pipefail
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          status=0
+          if [ -n "${SEMGREP_APP_TOKEN:-}" ]; then
+            semgrep ci > "$RUNNER_TEMP/semgrep.txt" || status=$?
+          else
+            unset SEMGREP_APP_TOKEN
+            semgrep scan --config p/default --severity ERROR --metrics off --error \
+              > "$RUNNER_TEMP/semgrep.txt" || status=$?
+          fi
+          cat "$RUNNER_TEMP/semgrep.txt"
+          {
+            echo '### Semgrep'
+            if [ -s "$RUNNER_TEMP/semgrep.txt" ]; then
+              echo '```'; cat "$RUNNER_TEMP/semgrep.txt"; echo '```'
+            elif [ "$status" = 0 ]; then
+              echo 'No findings.'
+            else
+              echo "Semgrep failed (exit code $status). See the job log."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"

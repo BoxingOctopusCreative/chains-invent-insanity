@@ -14,6 +14,10 @@ ENV APP_ENV=$APP_ENV
 RUN npm run build
 
 FROM node:20-alpine AS runner
+# Alpine's fixes land in its package repo before the base image is rebuilt.
+RUN apk upgrade --no-cache
+# Nothing here runs npm, and the packages bundled inside it keep needing security fixes.
+RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx
 WORKDIR /app
 ENV NODE_ENV=production
 ENV NEXT_TELEMETRY_DISABLED=1

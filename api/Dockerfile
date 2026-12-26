@@ -1,4 +1,4 @@
-FROM python:3.14-alpine
+FROM python:3.14-alpine AS runner
 
 LABEL author="Ryan Draga <ryan.draga@boxingoctop.us>"
 LABEL version="3.0"
@@ -12,7 +12,8 @@ RUN chown ci2:ci2 /app
 
 COPY . /app
 WORKDIR /app
-RUN pip install -r requirements.txt --no-cache-dir --disable-pip-version-check
+RUN pip install -r requirements.txt --no-cache-dir --disable-pip-version-check \
+    && pip uninstall -y pip
 
 USER ci2
 

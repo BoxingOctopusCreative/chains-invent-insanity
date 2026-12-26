@@ -81,3 +81,10 @@ helm upgrade --install chains-invent-insanity oci://ghcr.io/boxingoctopuscreativ
 ```
 
 See `values.yaml` for the hosts and other settings. The API and Swagger UI addresses are built into the UI image, so changing those hosts means building your own UI image.
+
+### Security scans
+
+`.github/workflows/security.yml` runs on every pull request, on `main` and weekly. High and critical findings fail it, and the results are in the run summary.
+
+- **Trivy** checks dependencies, Dockerfiles, the Helm chart, committed secrets and both built images. It skips vulnerabilities with no fix yet. To accept a finding, add its ID to `.trivyignore.yaml` with a statement saying why.
+- **Semgrep** checks the code with the public `p/default` rules. Set the `SEMGREP_APP_TOKEN` repository secret to use the Semgrep dashboard's policies instead. To accept a finding, put `nosemgrep: <rule-id>` and the reason in a comment on its line.
