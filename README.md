@@ -88,3 +88,22 @@ See `values.yaml` for the hosts and other settings. The API and Swagger UI addre
 
 - **Trivy** checks dependencies, Dockerfiles, the Helm chart, committed secrets and both built images. It skips vulnerabilities with no fix yet. To accept a finding, add its ID to `.trivyignore.yaml` with a statement saying why.
 - **Semgrep** checks the code with the public `p/default` rules. Set the `SEMGREP_APP_TOKEN` repository secret to use the Semgrep dashboard's policies instead. To accept a finding, put `nosemgrep: <rule-id>` and the reason in a comment on its line.
+
+## Releases
+
+Every pull request merged into `main` is released. A pull request runs the API tests, the UI lint and type checks, a Helm chart lint and the security scans, and builds both images. The release workflow runs the tests again, then publishes the images, the Helm chart and a GitHub release. Releases run one at a time, in merge order.
+
+A label on the pull request picks the version bump:
+
+| Label | Effect |
+| --- | --- |
+| `release:major` | v0.1.8 becomes v1.0.0 |
+| `release:minor` | v0.1.8 becomes v0.2.0 |
+| `release:patch` | v0.1.8 becomes v0.1.9, and so does a pull request with no release label |
+| `release:none` | Merge without publishing a release |
+
+A check on each pull request fails when it has more than one of these labels, and says what merging it will release. To release by hand, open Actions, choose Release, and run the workflow with the bump you want.
+
+`GITHUB_TOKEN` can't create the release tag on a commit that changes `.github/workflows/`. Either label those pull requests `release:none`, or give this repository the same release App as SquirrelBot: a `RELEASE_APP_ID` variable and a `RELEASE_APP_PRIVATE_KEY` secret.
+
+Flux deploys each published chart to production. The HelmRelease lives in `BoxingOctopus/boc-eng-infra` under `apps/chains-invent-insanity`, and Flux polls GHCR every 10 minutes. With the `FLUX_RECEIVER_URL` and `FLUX_RECEIVER_TOKEN` secrets set, the release also tells Flux right away.
