@@ -1,0 +1,1 @@
+Open https://{{ .Values.ui.host }} after the pods are Ready.

@@ -71,3 +71,20 @@ Once the Frontend service is up and running, it can be accessed at `http://local
 `docker-compose.yml` and `dev-docker-compose.yml` include an optional **nginx** service so you can hit everything on port 80 locally. **In production, traffic goes through [Traefik](https://traefik.io/)** (or your own proxy) directly to the **api** and **ui** containers; nginx from this repo is not part of that layout.
 
 Both services expose **`GET /health`** (JSON `{"status":"ok"}`) for Docker’s `healthcheck` and for upstream checks (for example Traefik’s HTTP health check pointed at `/health` on each backend).
+
+### Kubernetes
+
+The Helm chart in `deploy/helm/chains-invent-insanity` runs the API, the UI and Swagger UI, each behind its own Ingress. Every release publishes it with the same version as the images:
+
+```bash
+helm upgrade --install chains-invent-insanity oci://ghcr.io/boxingoctopuscreative/charts/chains-invent-insanity
+```
+
+See `values.yaml` for the hosts and other settings. The API and Swagger UI addresses are built into the UI image, so changing those hosts means building your own UI image.
+
+### Security scans
+
+`.github/workflows/security.yml` runs on every pull request, on `main` and weekly. High and critical findings fail it, and the results are in the run summary.
+
+- **Trivy** checks dependencies, Dockerfiles, the Helm chart, committed secrets and both built images. It skips vulnerabilities with no fix yet. To accept a finding, add its ID to `.trivyignore.yaml` with a statement saying why.
+- **Semgrep** checks the code with the public `p/default` rules. Set the `SEMGREP_APP_TOKEN` repository secret to use the Semgrep dashboard's policies instead. To accept a finding, put `nosemgrep: <rule-id>` and the reason in a comment on its line.

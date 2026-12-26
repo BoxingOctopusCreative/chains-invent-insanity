@@ -1,0 +1,5 @@
+misconfigurations:
+  - id: KSV-0014
+    paths:
+      - deploy/helm/chains-invent-insanity/templates/swagger.yaml
+    statement: The Swagger UI image writes its config into its own web root and nginx folder at startup.
