@@ -4,6 +4,8 @@ name: Leaked Secrets Scan
 on: [push]
 jobs:
   trufflehog:
+    # Branch protection on main requires a check with this exact name.
+    name: TruffleHog
     runs-on: ubuntu-latest
     steps:
       - name: Checkout code
