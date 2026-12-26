@@ -1,0 +1,61 @@
+{{- if .Values.swagger.enabled }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "ci2.fullname" . }}-swagger
+  labels:
+    {{- include "ci2.labels" (list . "swagger") | nindent 4 }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "ci2.selectorLabels" (list . "swagger") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "ci2.labels" (list . "swagger") | nindent 8 }}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        runAsNonRoot: true
+        # The image's nginx user.
+        runAsUser: 101
+        runAsGroup: 101
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: swagger
+          image: {{ include "ci2.image" (list . "swagger") | quote }}
+          imagePullPolicy: {{ .Values.swagger.image.pullPolicy }}
+          ports:
+            - name: http
+              containerPort: 8080
+          env:
+            # The visitor's browser fetches this, so it's the public address.
+            - name: URL
+              value: https://{{ .Values.api.host }}/openapi.yaml
+          # The image writes its config to the root filesystem when it starts.
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+          readinessProbe:
+            httpGet:
+              path: /
+              port: http
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 30
+          resources:
+            {{- toYaml .Values.swagger.resources | nindent 12 }}
+{{- end }}

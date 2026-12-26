@@ -1,0 +1,10 @@
+apiVersion: v2
+name: chains-invent-insanity
+description: A Markov chain-based Cards Against Humanity card generator
+type: application
+home: https://chainsinventinsanity.lol
+sources:
+  - https://github.com/BoxingOctopusCreative/chains-invent-insanity
+# The release workflow sets both versions on the chart it publishes.
+version: 0.1.0
+appVersion: "0.1.0"

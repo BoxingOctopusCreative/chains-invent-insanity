@@ -1,0 +1,118 @@
+{{- $fullname := include "ci2.fullname" . }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $fullname }}-api
+  labels:
+    {{- include "ci2.labels" (list . "api") | nindent 4 }}
+data:
+  APP_ENV: production
+  CORS_ORIGINS: {{ printf "https://%s,https://%s,https://%s" .Values.ui.host .Values.api.host .Values.swagger.host | quote }}
+  REMOTE_QUESTION_WORDLIST: {{ .Values.api.wordlists.questions | quote }}
+  REMOTE_ANSWER_WORDLIST: {{ .Values.api.wordlists.answers | quote }}
+  PRINT_CACHE_DIR: /var/cache/print
+  PRINT_CACHE_MAX_AGE_HOURS: {{ .Values.printCache.maxAgeHours | quote }}
+  PRINT_CACHE_CLEANUP_INTERVAL_SECONDS: {{ int64 .Values.printCache.cleanupIntervalSeconds | quote }}
+  # Overrides the worker count in gunicorn.conf.py.
+  GUNICORN_CMD_ARGS: "--workers={{ .Values.api.workers }}"
+  PYTHONUNBUFFERED: "1"
+  # The root filesystem is read-only.
+  HOME: /tmp
+  {{- range $key, $value := .Values.api.env }}
+  {{ $key }}: {{ $value | quote }}
+  {{- end }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $fullname }}-api
+  labels:
+    {{- include "ci2.labels" (list . "api") | nindent 4 }}
+spec:
+  # Only the pod that stored a PDF can serve it, so this can't be scaled up.
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "ci2.selectorLabels" (list . "api") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "ci2.labels" (list . "api") | nindent 8 }}
+      annotations:
+        # Restarts the pod when the ConfigMap changes.
+        checksum/config: {{ list .Values.api .Values.printCache .Values.ui.host .Values.swagger.host | toJson | sha256sum }}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: api
+          image: {{ include "ci2.image" (list . "api") | quote }}
+          imagePullPolicy: {{ .Values.api.image.pullPolicy }}
+          ports:
+            - name: http
+              containerPort: 8000
+          envFrom: &envFrom
+            - configMapRef:
+                name: {{ $fullname }}-api
+            {{- with .Values.api.existingSecret }}
+            - secretRef:
+                name: {{ . }}
+            {{- end }}
+          securityContext: &securityContext
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          volumeMounts: &volumeMounts
+            - name: print-cache
+              mountPath: /var/cache/print
+            - name: tmp
+              mountPath: /tmp
+          startupProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 3
+            failureThreshold: 20
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 30
+            timeoutSeconds: 5
+          resources:
+            {{- toYaml .Values.api.resources | nindent 12 }}
+        # Deletes old PDFs from the print cache.
+        - name: print-cache-cleanup
+          image: {{ include "ci2.image" (list . "api") | quote }}
+          imagePullPolicy: {{ .Values.api.image.pullPolicy }}
+          command: ["python", "print_cache_cleanup.py"]
+          envFrom: *envFrom
+          securityContext: *securityContext
+          volumeMounts: *volumeMounts
+          resources:
+            {{- toYaml .Values.printCache.resources | nindent 12 }}
+      volumes:
+        - name: print-cache
+          emptyDir:
+            sizeLimit: {{ .Values.printCache.sizeLimit }}
+        - name: tmp
+          emptyDir: {}

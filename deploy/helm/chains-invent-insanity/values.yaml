@@ -1,0 +1,80 @@
+# The published UI image has the production API and Swagger UI addresses built
+# into its browser code (ui/lib/api.ts). To use other hosts for those two,
+# build the UI image with NEXT_PUBLIC_API_BASE and NEXT_PUBLIC_SWAGGER_UI_URL.
+
+imagePullSecrets: []
+
+api:
+  host: api.chainsinventinsanity.lol
+  image:
+    repository: ghcr.io/boxingoctopuscreative/chains-invent-insanity/api
+    # Defaults to the chart's appVersion.
+    tag: ""
+    pullPolicy: IfNotPresent
+  # Gunicorn processes, with 4 threads each. gunicorn.conf.py would otherwise
+  # start two per CPU core on the node, plus one.
+  workers: 2
+  wordlists:
+    questions: https://ci2-assets.chainsinventinsanity.lol/card_data/questions.txt
+    answers: https://ci2-assets.chainsinventinsanity.lol/card_data/answers.txt
+  # Extra environment variables, such as PRINT_CACHE_S3_ENABLED.
+  env: {}
+  # Name of an existing Secret whose keys become environment variables, such
+  # as the AWS_* keys for the S3 print cache.
+  existingSecret: ""
+  resources:
+    requests:
+      cpu: 50m
+      memory: 192Mi
+    limits:
+      memory: 512Mi
+
+# PDFs that people print from the site. They're kept on the pod's temporary
+# storage, so a new pod starts with an empty cache.
+printCache:
+  sizeLimit: 1Gi
+  maxAgeHours: 24
+  cleanupIntervalSeconds: 3600
+  resources:
+    requests:
+      cpu: 5m
+      memory: 48Mi
+    limits:
+      memory: 128Mi
+
+ui:
+  host: chainsinventinsanity.lol
+  image:
+    repository: ghcr.io/boxingoctopuscreative/chains-invent-insanity/ui
+    tag: ""
+    pullPolicy: IfNotPresent
+  replicas: 1
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      memory: 512Mi
+
+swagger:
+  enabled: true
+  host: swagger.chainsinventinsanity.lol
+  image:
+    repository: docker.io/swaggerapi/swagger-ui
+    tag: v5.17.14
+    pullPolicy: IfNotPresent
+  resources:
+    requests:
+      cpu: 5m
+      memory: 16Mi
+    limits:
+      memory: 64Mi
+
+# Each host gets its own Ingress and certificate, so one host's DNS can't hold
+# up the others. With tls on, the certificate is read from the Secret
+# <release name>-<component>-tls. Use annotations to have cert-manager fill it.
+ingress:
+  enabled: true
+  className: traefik
+  annotations: {}
+  tls: true
