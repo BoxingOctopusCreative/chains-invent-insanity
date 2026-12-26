@@ -1,5 +1,9 @@
 import io
+import os
+import time
 import uuid
+
+import app as app_module
 
 # Must match cors_allowlist in conftest.py
 CORS_TEST_ORIGIN = "http://localhost:3000"
@@ -78,6 +82,46 @@ def test_print_cache_post_upload_and_download_roundtrip(client):
     assert dl.data == pdf_bytes
     assert dl.headers.get("Access-Control-Allow-Origin") == CORS_TEST_ORIGIN
     assert "application/pdf" in (dl.headers.get("Content-Type") or "")
+
+
+def _upload_pdf(client, pdf_bytes):
+    res = client.post(
+        "/api/v1/print-cache",
+        data={"file": (io.BytesIO(pdf_bytes), "cards.pdf")},
+        content_type="multipart/form-data",
+    )
+    assert res.status_code == 200
+    return f"{res.get_json()['id']}.pdf"
+
+
+def _cached_pdf(name, size, age_seconds):
+    path = os.path.join(app_module.PRINT_CACHE_DIR, name)
+    with open(path, "wb") as f:
+        f.write(b"x" * size)
+    mtime = time.time() - age_seconds
+    os.utime(path, (mtime, mtime))
+
+
+def test_print_cache_upload_over_quota_removes_oldest_files(client, monkeypatch):
+    monkeypatch.setenv("PRINT_CACHE_MAX_TOTAL_MB", "1")
+    size = 300 * 1024
+    _cached_pdf("oldest.pdf", size, 400)
+    _cached_pdf("older.pdf", size, 300)
+    _cached_pdf("recent.pdf", size, 200)
+    _cached_pdf("newest.pdf", size, 100)
+
+    uploaded = _upload_pdf(client, b"x" * size)
+
+    assert set(os.listdir(app_module.PRINT_CACHE_DIR)) == {"recent.pdf", "newest.pdf", uploaded}
+
+
+def test_print_cache_upload_survives_zero_quota(client, monkeypatch):
+    monkeypatch.setenv("PRINT_CACHE_MAX_TOTAL_MB", "0")
+    _cached_pdf("old.pdf", 10, 100)
+
+    uploaded = _upload_pdf(client, b"%PDF-1.4 test")
+
+    assert os.listdir(app_module.PRINT_CACHE_DIR) == [uploaded]
 
 
 def test_print_cache_get_invalid_uuid(client):

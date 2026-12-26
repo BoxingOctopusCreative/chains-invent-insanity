@@ -7,6 +7,7 @@ import uuid as uuid_lib
 
 import print_cache_s3
 from path_sanitization import safe_file_under_directory
+from print_cache_cleanup import enforce_print_cache_quota
 from print_cache_paths import get_print_cache_dir
 
 logger = logging.getLogger(__name__)
@@ -207,6 +208,8 @@ def print_cache_upload():
     uid = uuid_lib.uuid4()
     dest = os.path.join(PRINT_CACHE_DIR, f'{uid}.pdf')
     f.save(dest)
+    # Uploads need no login, so cap the total size or a flood of them could fill the disk.
+    enforce_print_cache_quota(PRINT_CACHE_DIR, keep=f'{uid}.pdf')
 
     download_path = f'/api/v1/print-cache/files/{uid}.pdf'
     body = {'id': str(uid), 'downloadPath': download_path}

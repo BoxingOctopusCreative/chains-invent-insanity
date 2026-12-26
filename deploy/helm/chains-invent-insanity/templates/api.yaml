@@ -12,6 +12,7 @@ data:
   REMOTE_ANSWER_WORDLIST: {{ .Values.api.wordlists.answers | quote }}
   PRINT_CACHE_DIR: /var/cache/print
   PRINT_CACHE_MAX_AGE_HOURS: {{ .Values.printCache.maxAgeHours | quote }}
+  PRINT_CACHE_MAX_TOTAL_MB: {{ .Values.printCache.maxTotalMb | quote }}
   PRINT_CACHE_CLEANUP_INTERVAL_SECONDS: {{ int64 .Values.printCache.cleanupIntervalSeconds | quote }}
   # Overrides the worker count in gunicorn.conf.py.
   GUNICORN_CMD_ARGS: "--workers={{ .Values.api.workers }}"

@@ -34,6 +34,60 @@ def interval_seconds_from_env() -> int:
     return int(os.environ.get("PRINT_CACHE_CLEANUP_INTERVAL_SECONDS", "3600"))
 
 
+def max_total_bytes_from_env() -> int:
+    inventor._ensure_dotenv()
+    return int(float(os.environ.get("PRINT_CACHE_MAX_TOTAL_MB", "700")) * 1024 * 1024)
+
+
+def enforce_print_cache_quota(directory: str, keep: str) -> int:
+    """
+    Remove the oldest *.pdf files in directory until they total at most PRINT_CACHE_MAX_TOTAL_MB.
+    The file named keep is never removed. Returns count removed.
+    """
+    limit = max_total_bytes_from_env()
+    try:
+        names = os.listdir(directory)
+    except OSError as e:
+        logger.warning("Cannot list print-cache dir %s: %s", directory, e)
+        return 0
+
+    total = 0
+    candidates = []
+    for name in names:
+        if not name.endswith(".pdf"):
+            continue
+        path_obj = safe_file_under_directory(directory, name)
+        if path_obj is None:
+            continue
+        path = str(path_obj)
+        try:
+            st = os.stat(path)
+        except FileNotFoundError:
+            continue  # another worker already removed it
+        except OSError as e:
+            logger.warning("Failed to stat %s: %s", path, e)
+            continue
+        total += st.st_size
+        if name != keep:
+            candidates.append((st.st_mtime_ns, st.st_size, path))
+
+    removed = 0
+    for _, size, path in sorted(candidates):
+        if total <= limit:
+            break
+        try:
+            os.remove(path)
+            removed += 1
+        except FileNotFoundError:
+            pass  # another worker already removed it, so its space is free
+        except OSError as e:
+            logger.warning("Failed to remove %s: %s", path, e)
+            continue
+        total -= size
+
+    return removed
+
+
 def cleanup_local_print_cache(max_age_seconds: int) -> int:
     """Remove *.pdf files in PRINT_CACHE_DIR older than max_age_seconds. Returns count removed."""
     directory = get_print_cache_dir()
